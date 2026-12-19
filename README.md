@@ -73,7 +73,9 @@ Visit a page and filter the browser Network panel for `insights`. Expect a JavaS
 
 The Worker accepts only GET and POST on the configured path. It checks the public site ID, the 32 KiB body limit and the 1–10 event batch size. It preserves the original event bytes, Origin when present, and User-Agent. It supplies the visitor address from Cloudflare’s `CF-Connecting-IP` and the country from `request.cf.country` when available. Install it directly on the public route so the edge supplies those values.
 
-Cookies, authorization and caller-supplied Watchdog headers are excluded. The upstream hosts are fixed, redirects are refused and event submissions are never retried. Apply rate limits to the path as appropriate and avoid logging event bodies. Only the script may be cached.
+Cookies, authorization and caller-supplied credentials are excluded. The upstream hosts are fixed, redirects are refused and event submissions are never retried. Apply rate limits to the path as appropriate and avoid logging event bodies. Only the script may be cached.
+
+The browser tracker follows your site's recording setting. The Worker passes through `Watchdog-Recording: check` only on eligible 202 responses. Replay scripts and uploads use `https://t.watchdog.io` directly. Keep the tracker off private pages. Add `data-recording="off"` to disable detection for a document. The Worker reports the opt-out with `Watchdog-Recording-Detection: off` and suppresses the recording check.
 
 Run `node --test test.mjs` for offline tests and `npx wrangler@4 deploy --dry-run` to check the bundle without deploying.
 

@@ -34,7 +34,7 @@ async function readBatch(request, site) {
       return empty(400)
     }
     if (batch.site !== site) return empty(403)
-    return body
+    return { body, disabled: batch.recording_disabled === true }
   } catch {
     return empty(400)
   }
@@ -53,11 +53,11 @@ export default {
       const ip = request.headers.get('CF-Connecting-IP')
       const { WATCHDOG_SITE_ID: site, WATCHDOG_PROXY_KEY: key } = env
       if (!site?.trim() || !key?.trim() || !ip || !isIP(ip)) return empty(503)
-      const body = await readBatch(request, site)
-      if (body instanceof Response) return body
+      const batch = await readBatch(request, site)
+      if (batch instanceof Response) return batch
 
       // Only trust Cloudflare's edge metadata on this public Worker Route.
-      // Never copy cookies, authorization or client-supplied Watchdog headers.
+      // Reconstruct the opt-out flag. Never copy caller credentials or cookies.
       const headers = new Headers({
         'Content-Type': 'text/plain;charset=UTF-8',
         'User-Agent': request.headers.get('User-Agent') ?? '',
@@ -66,11 +66,14 @@ export default {
       })
       const origin = request.headers.get('Origin')
       if (origin !== null) headers.set('Origin', origin)
+      if (batch.disabled || request.headers.get('Watchdog-Recording-Detection') === 'off') {
+        headers.set('Watchdog-Recording-Detection', 'off')
+      }
       const country = request.cf?.country
       if (country && /^[A-Z]{2}$/.test(country) && country !== 'XX') {
         headers.set('Watchdog-Client-Country', country)
       }
-      post = { method: 'POST', headers, body }
+      post = { method: 'POST', headers, body: batch.body }
     }
 
     // A redirect must never send a proxy credential to another host.
@@ -83,6 +86,10 @@ export default {
       if (post) {
         void upstream.body?.cancel().catch(() => {})
         if (upstream.status >= 300 && upstream.status < 400) return empty(502)
+        if (upstream.status === 202 && !post.headers.has('Watchdog-Recording-Detection') &&
+            upstream.headers.get('Watchdog-Recording') === 'check') {
+          return empty(202, { 'Watchdog-Recording': 'check' })
+        }
         return empty(upstream.status)
       }
       const type = upstream.headers.get('Content-Type') ?? ''

@@ -72,6 +72,28 @@ test('POST preserves the exact bytes and uses only trusted proxy headers', async
   assert.equal(await res.text(), '')
 })
 
+test('only accepted pageviews without an explicit opt-out can pass a recording check', async t => {
+  const optOut = 'Watchdog-Recording-Detection'
+  const signal = 'Watchdog-Recording'
+  const beacon = JSON.stringify({ ...JSON.parse(batch), recording_disabled: true })
+  let response
+  const upstream = t.mock.method(globalThis, 'fetch', async () => response)
+  for (const [payload, override, status, flag, disabled, check] of [
+    [batch, {}, 202, 'check', false, true],
+    [batch, { [optOut]: 'off' }, 202, 'check', true, false],
+    [beacon, {}, 202, 'check', true, false],
+    [batch, { [optOut]: 'unknown' }, 202, 'other', false, false],
+    [batch, {}, 403, 'check', false, false]
+  ]) {
+    response = new Response(null, { status, headers: { [signal]: flag, 'Set-Cookie': 'private' } })
+    const reply = await send(payload, override)
+    assert.equal(upstream.mock.calls.at(-1).arguments[1].headers.get(optOut), disabled ? 'off' : null)
+    assert.equal(reply.status, status)
+    assert.equal(reply.headers.get(signal), check ? 'check' : null)
+    assert.equal(reply.headers.get('Set-Cookie'), null)
+  }
+})
+
 test('missing Origin stays absent, collector statuses pass through, no retries', async t => {
   const input = [202, 204, 400, 403, 404, 413, 429, 503]
   const upstream = t.mock.method(globalThis, 'fetch', async (_, init) => {
