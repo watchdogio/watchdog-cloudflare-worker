@@ -80,3 +80,28 @@ The browser tracker follows your site's recording setting. The Worker passes thr
 Run `node --test test.mjs` for offline tests and `npx wrangler@4 deploy --dry-run` to check the bundle without deploying.
 
 [Full proxy contract](https://watchdog.io/docs/first-party) · [Node.js alternative](https://github.com/watchdogio/watchdog-proxy) · [MIT license](LICENSE)
+
+## Optional server errors
+
+Copy `server-errors.mjs` from the [Worker integration](https://github.com/watchdogio/watchdog-cloudflare-worker) into the Worker that executes the application. A separate Worker serving only the analytics route cannot see exceptions inside your origin. Keep the site ID in a binding and the proxy key in a Worker secret.
+
+```js
+import { createReporter } from "./server-errors.mjs"
+import { handle } from "./app.js"
+
+export default {
+  fetch(request, env, ctx) {
+    const reporter = createReporter({
+      siteId: env.WATCHDOG_SITE_ID,
+      key: env.WATCHDOG_PROXY_KEY,
+      framework: "Cloudflare Workers",
+      runtime: "workerd",
+    })
+    return reporter.wrapHandler(handle)(request, env, ctx)
+  },
+}
+```
+
+The wrapper uses `ctx.waitUntil` for delivery and preserves the thrown error. For caught exceptions use `ctx.waitUntil(reporter.captureException(error))`.
+
+Only install the error hook on your backend. Review redaction, opt-in notifications and [explicit replay links](https://watchdog.io/docs/server-errors) before enabling reports. Server collection can be disabled independently under **Settings → Errors**.
